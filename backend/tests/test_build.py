@@ -568,7 +568,7 @@ class BuildCommandTests(unittest.TestCase):
             real_rmtree = shutil.rmtree
 
             def rmtree_leaving_the_new_stage(path: object, *args: object, **kwargs: object) -> None:
-                if stages and Path(str(path)) == stages[0]:
+                if stages and Path(str(path)).resolve() == stages[0].resolve():
                     return  # e.g. an old server.exe that is still running from it
                 real_rmtree(path, *args, **kwargs)  # type: ignore[arg-type]
 
