@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { basename, join } from 'node:path';
 import {
   SEED_USER, banner, card, dataTransferWithFiles, expect, expectImportSuccess, fixture, importDialog, importStatus,
-  isInstagramUrl, openImportDialog, sidewaysOverflow, test, viewFeed,
+  openImportDialog, sidewaysOverflow, test, viewFeed,
 } from './support/app';
 
 /**
@@ -755,20 +755,17 @@ test.describe('importing an export', () => {
     await importArchive(page, 'export-problems.zip', 'Imported 4 of 7 posts from export-problems.zip');
 
     const warnings = page.getByTestId('import-warnings');
-    await expect(warnings).toContainText('7 warnings');
+    await expect(warnings).toContainText('5 warnings');
     await expect(warnings.getByRole('listitem')).toHaveText([
       'Post 2: the image "posts/does-not-exist.jpg" is not in the export.',
-      'The link of post 3 is not an instagram.com link and was ignored.',
-      'The link of post 4 is not an instagram.com link and was ignored.',
-      'The profile link of post 4 is not an instagram.com link and was ignored.',
+      'The link of post 3 is not a valid http(s) link and was ignored.',
       'Post 5 reuses the id "FXTprob001"; it was imported as "FXTprob001-2".',
+      'Post 6: "posts/problem6.svg" is not a supported image (JPEG, PNG, GIF, WebP, AVIF, BMP or HEIC/HEIF) or video (MP4, MOV or WebM).',
+      'Post 7: "https://cdn.fixture.invalid/remote/problem7.jpg" is a URL. Images are not downloaded; the file must be inside the export.',
     ]);
-    // The rest is one click away.
-    await warnings.getByRole('button', { name: 'Show all 7 warnings' }).click();
-    await expect(warnings.getByRole('listitem')).toHaveCount(7);
     await viewFeed(page);
 
-    // The valid post, the two posts with a defused link and the renamed duplicate.
+    // The valid post, the post without its invalid link, the externally linked post and the duplicate.
     await expect(banner(page)).toContainText('Showing 4 of 7 posts imported from export-problems.zip');
     const ids = await importedCards(page).evaluateAll((els) => els.map((el) => el.getAttribute('data-post-id')));
     expect(ids).toEqual(['imp:FXTprob001', 'imp:FXTprob003', 'imp:FXTprob004', 'imp:FXTprob001-2']);
@@ -784,46 +781,66 @@ test.describe('importing an export', () => {
     await expect(page.getByText('My image is an SVG.')).toHaveCount(0);
     await expect(page.getByText('My image path is a remote URL')).toHaveCount(0);
 
-    // javascript: and look-alike-host links: the post is shown, the link is not.
+    // The javascript: link is not rendered. A valid http(s) link to another site is kept:
+    // imports are not limited to Instagram, but every rendered external link uses a safe scheme.
     await expect(card(page, 'FXTprob003').getByTestId('post-permalink')).toHaveCount(0);
-    await expect(card(page, 'FXTprob004').getByTestId('post-permalink')).toHaveCount(0);
+    await expectExternalLink(
+      card(page, 'FXTprob004').getByTestId('post-permalink'),
+      'https://www.instagram.com.evil.example/p/FXTprob004/',
+    );
 
     const expectNoUnsafeHref = async (where: string) => {
       const hrefs = await allHrefs(page);
       for (const href of hrefs) {
         expect(href, `${where}: ${href}`).not.toMatch(/javascript:/i);
-        expect(href, `${where}: ${href}`).not.toContain('evil.example');
         expect(href, `${where}: ${href}`).not.toContain('fixture.invalid');
-        if (/^[a-z][a-z0-9+.-]*:/i.test(href)) expect(isInstagramUrl(href), `${where}: ${href}`).toBe(true);
       }
       const html = await page.content();
       expect(html, where).not.toContain('javascript:alert');
-      expect(html, where).not.toContain('evil.example');
       expect(html, where).not.toContain('<svg xmlns="http://www.w3.org/2000/svg" width="720"');
     };
     await expectNoUnsafeHref('feed');
 
-    // ...not in the action sheet of the affected posts either,
-    for (const id of ['FXTprob003', 'FXTprob004']) {
-      await card(page, id).getByRole('button', { name: 'More options' }).click();
-      const sheet = page.getByRole('dialog', { name: 'Post options' });
-      await expect(sheet).toBeVisible();
-      await expect(sheet.getByRole('link', { name: 'View on Instagram', exact: true })).toHaveCount(0);
-      await expect(sheet.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
-      // The profile link falls back to the real instagram.com profile of that username.
-      await expectExternalLink(
-        sheet.getByRole('link', { name: 'View profile on Instagram' }),
-        profileLink('problem.pelican.demo'),
-      );
-      await expectNoUnsafeHref(`action sheet of ${id}`);
-      await sheet.getByRole('button', { name: 'Cancel' }).click();
-      await expect(sheet).toHaveCount(0);
-    }
+    // The invalid link stays out of post 3's action sheet; without a post link, its profile
+    // falls back to the instagram.com profile of that username.
+    await card(page, 'FXTprob003').getByRole('button', { name: 'More options' }).click();
+    let sheet = page.getByRole('dialog', { name: 'Post options' });
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('link', { name: /^View on / })).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Copy link' })).toHaveCount(0);
+    await expectExternalLink(
+      sheet.getByRole('link', { name: 'View profile on Instagram' }),
+      profileLink('problem.pelican.demo'),
+    );
+    await expectNoUnsafeHref('action sheet of FXTprob003');
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await expect(sheet).toHaveCount(0);
 
-    // ...nor in the post detail or on the profile.
+    // Post 4's post and profile are valid http(s) links on another site and are linked there.
+    await card(page, 'FXTprob004').getByRole('button', { name: 'More options' }).click();
+    sheet = page.getByRole('dialog', { name: 'Post options' });
+    await expect(sheet).toBeVisible();
+    await expectExternalLink(
+      sheet.getByRole('link', { name: 'View on instagram.com.evil.example' }),
+      'https://www.instagram.com.evil.example/p/FXTprob004/',
+    );
+    await expectExternalLink(
+      sheet.getByRole('link', { name: 'View profile on instagram.com.evil.example' }),
+      'https://instagram.com.evil.example/problem.pelican.demo/',
+    );
+    await expect(sheet.getByRole('button', { name: 'Copy link' })).toBeVisible();
+    await expectNoUnsafeHref('action sheet of FXTprob004');
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await expect(sheet).toHaveCount(0);
+
+    // The post detail uses that same safe external permalink; the author profile keeps the
+    // instagram.com link of the first post by this author.
     await card(page, 'FXTprob004').getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(page.locator('.pd-card[data-post-id="imp:FXTprob004"]')).toBeVisible();
-    await expect(page.getByTestId('post-comments-link')).toHaveCount(0);
+    await expectExternalLink(
+      page.getByTestId('post-comments-link'),
+      'https://www.instagram.com.evil.example/p/FXTprob004/',
+    );
     await expectNoUnsafeHref('post detail');
     await page.keyboard.press('Escape');
     await valid.locator('.post__header .post__username').click();
