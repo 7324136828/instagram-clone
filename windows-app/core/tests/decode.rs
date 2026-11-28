@@ -19,8 +19,9 @@ use instagram_core::decode::{
 };
 use instagram_core::messages;
 
-/// What Windows Imaging Component answers when no installed codec knows the data.
-const COMPONENT_NOT_FOUND: &str = "0x88982F50";
+/// What Windows Imaging Component answers when no installed codec knows the data, or when the
+/// codec that is present cannot start because its HEVC decoder is missing.
+const MISSING_CODEC_HRESULTS: [&str; 2] = ["0x88982F50", "0x88982F8B"];
 
 fn fixture(relative: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join(relative)
@@ -293,7 +294,7 @@ fn scales_the_fixtures_down_to_the_requested_side() {
 fn heic_or_skip(test: &str) -> Option<DecodedImage> {
     match decode_with_wic(&fixture("loose/portrait.heic"), MAX_TEXTURE_SIDE) {
         Ok(image) => Some(image),
-        Err(reason) if reason.contains(COMPONENT_NOT_FOUND) || reason == messages::DECODER_ONLY_ON_WINDOWS => {
+        Err(reason) if MISSING_CODEC_HRESULTS.iter().any(|code| reason.contains(code)) || reason == messages::DECODER_ONLY_ON_WINDOWS => {
             eprintln!("SKIPPED {test}: this computer has no HEIF codec ({reason})");
             None
         }
