@@ -92,6 +92,7 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-npm-v1-${{ steps.node.outputs.node-version }}-
 
       - name: Cache downloaded crates
+        id: cargo-registry-cache
         uses: actions/cache@v6
         with:
           path: |
@@ -103,6 +104,7 @@ jobs:
 
       # windows-app/.cargo/config.toml keeps cargo's target directory in windows-app/build/target.
       - name: Cache compiled crates
+        id: cargo-target-cache
         uses: actions/cache@v6
         with:
           path: windows-app/build/target
@@ -200,6 +202,24 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+      # The post-action of actions/cache is skipped when the job fails. Saving the expensive
+      # Rust caches here too keeps a failing investigation run from compiling everything again.
+      - name: Save downloaded crates after a failure
+        if: failure() && steps.cargo-registry-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-registry-v1-${{ hashFiles('windows-app/Cargo.lock') }}
+
+      - name: Save compiled crates after a failure
+        if: failure() && steps.cargo-target-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: windows-app/build/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-target-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('windows-app/Cargo.lock', 'windows-app/.cargo/config.toml') }}
 
   release:
     name: Publish GitHub release
