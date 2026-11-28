@@ -61,9 +61,18 @@ function Stop-Update([string]$Text) {
     exit 1
 }
 
-# The SHA-256 of a file as lower-case hexadecimal.
+# The SHA-256 of a file as lower-case hexadecimal. .NET is used directly because the
+# Get-FileHash cmdlet is not always available to Windows PowerShell on CI runners.
 function Get-FileSha256([string]$Path) {
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        $bytes = $sha.ComputeHash($stream)
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+    return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
 }
 
 # The SHA-256 of a text (UTF-8) as lower-case hexadecimal.

@@ -171,9 +171,20 @@ jobs:
               $source, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $true
             )
           }
+          function Get-Sha256Hex([string]$Path) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            $stream = [System.IO.File]::OpenRead($Path)
+            try {
+              $bytes = $sha.ComputeHash($stream)
+            } finally {
+              $stream.Dispose()
+              $sha.Dispose()
+            }
+            return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+          }
           $checksums = Get-ChildItem -LiteralPath $destination -Filter '*.zip' |
             Sort-Object Name | ForEach-Object {
-              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+              $hash = Get-Sha256Hex $_.FullName
               "$hash  $($_.Name)"
             }
           $checksums | Set-Content -LiteralPath (Join-Path $destination 'SHA256SUMS.txt') -Encoding ascii
