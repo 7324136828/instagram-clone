@@ -21,7 +21,8 @@
 #   1. stops with a clear message when node or npm is not on PATH;
 #   2. checks the source (package.json, index.html, src\) and computes source_sha256: SHA-256
 #      over the lines "<relative path>NUL<SHA-256 of the file>LF" of every file of the source,
-#      sorted by path, except node_modules\, dist\ and *.tsbuildinfo;
+#      sorted by path, except node_modules\, dist\ and *.tsbuildinfo. UTF-8 source files are
+#      hashed with CRLF normalized to LF, so the result does not depend on the checkout platform;
 #   3. copies the source (without node_modules and dist) into <WorkDir>\frontend and runs
 #      "npm ci" there (or copies node_modules with -UseSourceModules); nothing is ever written
 #      into the source folder;
@@ -75,6 +76,25 @@ function Get-FileSha256([string]$Path) {
     return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
 }
 
+# The SHA-256 of a source file as lower-case hexadecimal. UTF-8 text is normalized from CRLF
+# to LF first so a Windows checkout and a Linux/macOS checkout of the same commit agree.
+function Get-SourceFileSha256([string]$Path) {
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $utf8 = New-Object System.Text.UTF8Encoding($false, $true)
+    try {
+        $text = $utf8.GetString($bytes)
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($text.Replace("`r`n", "`n"))
+    } catch [System.Text.DecoderFallbackException] {
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = $sha.ComputeHash($bytes)
+    } finally {
+        $sha.Dispose()
+    }
+    return (($hash | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
 # The SHA-256 of a text (UTF-8) as lower-case hexadecimal.
 function Get-TextSha256([string]$Text) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
@@ -113,7 +133,7 @@ function Get-RelativeFiles([string]$Root, [string[]]$SkipFolders, [string]$SkipP
 function Get-SourceSha256([string]$Root) {
     $builder = New-Object System.Text.StringBuilder
     foreach ($relative in (Get-RelativeFiles $Root $SkippedFolders $SkippedPattern)) {
-        $hash = Get-FileSha256 (Join-Path $Root $relative)
+        $hash = Get-SourceFileSha256 (Join-Path $Root $relative)
         [void]$builder.Append($relative).Append([char]0).Append($hash).Append("`n")
     }
     return Get-TextSha256 $builder.ToString()
