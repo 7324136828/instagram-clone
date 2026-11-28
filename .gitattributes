@@ -4,3 +4,7 @@
 # Generated browser pages are embedded byte-for-byte and verified against VENDORED.json.
 windows-app/web/dist/** text=auto eol=lf
 windows-app/web/VENDORED.json text eol=lf
+
+# Tests compare several fixture files byte-for-byte.
+windows-app/core/tests/fixtures/** text=auto eol=lf
+e2e/fixtures/** text=auto eol=lf
