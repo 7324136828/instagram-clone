@@ -142,7 +142,7 @@ fn the_webm_videos_of_the_clone_get_posters() {
     for (name, size) in [("posts/reel1.webm", (240, 300)), ("posts/slide3_2.webm", (300, 240))] {
         let video = clone_video(&folder.0, name);
         let probe = poster::probe(&video, "video/webm");
-        if probe.failure.as_ref().is_some_and(|failure| failure.hresult == video_rules::HRESULT_UNSUPPORTED_BYTESTREAM) {
+        if probe.failure.as_ref().is_some_and(|failure| failure.step == "decoder" || failure.hresult == video_rules::HRESULT_UNSUPPORTED_BYTESTREAM) {
             println!("SKIPPED {name}: this Windows reads no WebM ({:?})", probe.failure);
             continue;
         }

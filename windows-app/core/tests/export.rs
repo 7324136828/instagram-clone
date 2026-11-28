@@ -1288,13 +1288,14 @@ fn an_export_of_loose_pictures_passes_the_validator_of_the_clone() {
 /// Acceptance for loose videos (video brief 5.8): a folder of a picture, an MP4 made by the test
 /// and a WebM of the clone's fixture, opened as the app opens it and downloaded with the posters
 /// of the poster cache. Exit code 0, no ERROR, the only WARN the missing "url"; the videos are
-/// the bytes of the files and each has its first frame as its poster.
+/// the bytes of the files and each video Windows can decode has its first frame as its poster.
 #[cfg(windows)]
 #[test]
 fn an_export_of_loose_videos_passes_the_validator_of_the_clone() {
     use instagram_core::catalog::{self, OpenContext, OpenOptions, OpenRequest};
-    use instagram_core::poster::{fixture, PosterCache};
+    use instagram_core::poster::{self, fixture, PosterCache};
     use instagram_core::store::DescriptionStore;
+    use instagram_core::video_rules;
 
     let workspace = Workspace::new("validator-videos");
     let folder = workspace.source.join("mixed");
@@ -1304,7 +1305,8 @@ fn an_export_of_loose_videos_passes_the_validator_of_the_clone() {
     let mut zip = ZipArchive::new(File::open(fixtures().join("archives").join("export-videos.zip")).expect("the clone's fixture")).expect("a zip");
     let mut webm = Vec::new();
     zip.by_name("posts/reel1.webm").expect("the WebM").read_to_end(&mut webm).expect("bytes");
-    fs::write(folder.join("c.webm"), &webm).expect("the WebM");
+    let webm_path = folder.join("c.webm");
+    fs::write(&webm_path, &webm).expect("the WebM");
     let before: Vec<String> = fs::read_dir(&folder).expect("listing").flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
 
     let store = DescriptionStore::new(workspace.root.join("descriptions.json"));
@@ -1317,7 +1319,15 @@ fn an_export_of_loose_videos_passes_the_validator_of_the_clone() {
     assert_eq!(result.problems, Vec::<String>::new());
     let entries = read_archive(&result.archives[0].path);
     assert_well_formed(&entries, NOW_ENTRY_TIME);
-    assert_eq!(names(&entries), ["posts/post1.jpg", "posts/post2.mp4", "posts/post2_poster.jpg", "posts/post3.webm", "posts/post3_poster.jpg", "post.json"]);
+    let webm_probe = poster::probe(&webm_path, "video/webm");
+    let webm_decoder_missing = webm_probe.frame.is_none()
+        && webm_probe.failure.as_ref().is_some_and(|failure| failure.step == "decoder" || failure.hresult == video_rules::HRESULT_UNSUPPORTED_BYTESTREAM);
+    let mut expected_names = vec!["posts/post1.jpg", "posts/post2.mp4", "posts/post2_poster.jpg", "posts/post3.webm"];
+    if !webm_decoder_missing {
+        expected_names.push("posts/post3_poster.jpg");
+    }
+    expected_names.push("post.json");
+    assert_eq!(names(&entries), expected_names);
     assert_eq!(bytes_of(&entries, "posts/post2.mp4"), fs::read(folder.join("b.m4v")).expect("the video"), "the video is copied byte for byte");
     assert_eq!(bytes_of(&entries, "posts/post3.webm"), webm.as_slice());
     let manifest = manifest_of(&entries);
@@ -1339,7 +1349,9 @@ fn an_export_of_loose_videos_passes_the_validator_of_the_clone() {
     let warnings: Vec<&String> = lines.iter().filter(|line| line.starts_with("WARN")).collect();
     assert_eq!(warnings.len(), 3, "{lines:#?}");
     assert!(warnings.iter().all(|warning| warning.contains("no \"url\"")), "{lines:#?}");
-    assert_eq!(lines.last().map(String::as_str), Some("OK: 3 post(s), 3 image file(s), 2 video file(s), 3 warning(s)"), "{lines:#?}");
+    let image_files = if webm_decoder_missing { 2 } else { 3 };
+    let expected_summary = format!("OK: 3 post(s), {image_files} image file(s), 2 video file(s), 3 warning(s)");
+    assert_eq!(lines.last().map(String::as_str), Some(expected_summary.as_str()), "{lines:#?}");
 }
 
 /// The six posts of the fixture export-basic as the app holds them, plus two videos: every post
